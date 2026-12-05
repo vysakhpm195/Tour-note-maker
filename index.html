@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tour Note PDF Generator</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter Font for Mobile UI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- html2canvas (1.4.1) & jsPDF (2.5.1) from cdnjs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    /* Mobile-First Single-Column Base & Anti-Zoom */
+    html, body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      overflow-x: hidden;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    /* Prevent mobile browsers from auto-zooming on input focus */
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+
+    /* Responsive A4 Scaling Container */
+    #a4-scale-outer {
+      width: 100%;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      background-color: #e2e8f0;
+      border-radius: 12px;
+      padding: 12px 0;
+    }
+
+    #a4-scale-inner {
+      width: 794px;
+      min-height: 1123px;
+      transform-origin: top center;
+      flex-shrink: 0;
+    }
+
+    /* Official A4 Sheet (794px x 1123px = 210mm x 297mm at 96 DPI) */
+    #a4-sheet {
+      font-family: "Times New Roman", Times, Georgia, serif;
+      background-color: #ffffff;
+      color: #000000;
+      width: 794px;
+      min-height: 1123px;
+      box-sizing: border-box;
+      padding: 14mm;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      margin: 0 auto;
+    }
+
+    /* Official Dotted Underlines */
+    .dotted-blank {
+      display: inline-block;
+      border-bottom: 1.5px dotted #000000;
+      text-align: center;
+      font-weight: bold;
+      padding: 0 8px 1px 8px;
+      line-height: 1.25;
+      min-height: 20px;
+      vertical-align: baseline;
+    }
+
+    .dotted-rank {
+      min-width: 140px;
+    }
+
+    .dotted-name {
+      min-width: 280px;
+    }
+
+    .dotted-coy {
+      min-width: 56px;
+    }
+
+    .dotted-unit {
+      min-width: 200px;
+    }
+
+    .dotted-month {
+      min-width: 175px;
+    }
+
+    .dotted-pen {
+      min-width: 210px;
+    }
+
+    .dotted-pay {
+      min-width: 200px;
+    }
+
+    /* Official 7-Column Table */
+    .official-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid #000000;
+      table-layout: fixed;
+      font-size: 12.5px;
+    }
+
+    .official-table th,
+    .official-table td {
+      border: 1px solid #000000;
+      padding: 5px 5px;
+      color: #000000;
+      vertical-align: top;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+
+    .official-table th {
+      font-weight: bold;
+      text-align: center;
+      vertical-align: middle;
+      font-size: 12.5px;
+      line-height: 1.3;
+      background-color: #ffffff;
+    }
+
+    .official-table tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .official-table td {
+      height: 36px;
+      line-height: 1.32;
+    }
+
+    /* Native Print Styles: Hide all UI controls & watermark and print ONLY the full A4 sheet */
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+
+      html, body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      main, #preview-section, #a4-scale-outer, #a4-scale-inner {
+        all: unset !important;
+        display: block !important;
+        width: 100% !important;
+        height: auto !important;
+        transform: none !important;
+      }
+
+      #a4-sheet {
+        box-shadow: none !important;
+        margin: 0 auto !important;
+        width: 210mm !important;
+        min-height: 297mm !important;
+        padding: 14mm !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container (Replaces alert()) -->
+  <div id="toast-container" class="no-print fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 max-w-[92vw] w-full sm:max-w-sm pointer-events-none"></div>
+
+  <!-- Custom Confirmation Modal (Replaces confirm()) -->
+  <div id="confirm-modal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 border border-slate-200">
+      <h3 id="confirm-title" class="text-base font-bold text-slate-900">Confirm Action</h3>
+      <p id="confirm-message" class="text-sm text-slate-600 mt-2">Are you sure?</p>
+      <div class="mt-5 flex justify-end gap-2.5">
+        <button id="confirm-cancel-btn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+          Cancel
+        </button>
+        <button id="confirm-ok-btn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. TOP HEADER: ONLY CLEAN CENTERED HEADLINE -->
+  <header class="no-print bg-slate-900 text-white shadow-xs">
+    <div class="max-w-[640px] w-full mx-auto px-4 py-4 text-center">
+      <h1 class="text-xl font-bold tracking-tight">Tour Note PDF Generator</h1>
+    </div>
+  </header>
+
+  <!-- SINGLE-COLUMN MOBILE-FIRST CONTAINER -->
+  <main class="max-w-[640px] w-full mx-auto px-3 py-4 flex-1 space-y-4">
+
+    <!-- Unit / HQ & Place Datalist (32 Kerala Police DHQ & Battalion Options) -->
+    <datalist id="unit-options">
+      <option value="Alappuzha DHQ"></option>
+      <option value="Ernakulam City DHQ"></option>
+      <option value="Ernakulam Rural DHQ"></option>
+      <option value="Idukki DHQ"></option>
+      <option value="Kannur City DHQ"></option>
+      <option value="Kannur Rural DHQ"></option>
+      <option value="Kasaragod DHQ"></option>
+      <option value="Kollam City DHQ"></option>
+      <option value="Kollam Rural DHQ"></option>
+      <option value="Kottayam DHQ"></option>
+      <option value="Kozhikode City DHQ"></option>
+      <option value="Kozhikode Rural DHQ"></option>
+      <option value="Malappuram DHQ"></option>
+      <option value="Palakkad DHQ"></option>
+      <option value="Pathanamthitta DHQ"></option>
+      <option value="Thiruvananthapuram City DHQ"></option>
+      <option value="Thiruvananthapuram Rural DHQ"></option>
+      <option value="Thrissur City DHQ"></option>
+      <option value="Thrissur Rural DHQ"></option>
+      <option value="Wayanad DHQ"></option>
+      <option value="KAP-I"></option>
+      <option value="KAP-II"></option>
+      <option value="KAP-III"></option>
+      <option value="KAP-IV"></option>
+      <option value="KAP-V"></option>
+      <option value="KAP-VI"></option>
+      <option value="SAP"></option>
+      <option value="MSP"></option>
+      <option value="RRRF"></option>
+      <option value="IRBn"></option>
+      <option value="SISF"></option>
+      <option value="KAWPBn"></option>
+    </datalist>
+
+    <!-- Purpose of Journey Datalist -->
+    <datalist id="purpose-options">
+      <option value="Prisoner Escort"></option>
+      <option value="Escort duty"></option>
+      <option value="Train Escort"></option>
+      <option value="Money escort"></option>
+      <option value="L&amp;O"></option>
+      <option value="Festival duty"></option>
+      <option value="Tapal duty"></option>
+      <option value="Guard duty"></option>
+      <option value="Sabarimala duty"></option>
+    </datalist>
+
+    <!-- Kind of Vehicle Datalist -->
+    <datalist id="vehicle-options">
+      <option value="Department vehicle"></option>
+      <option value="Private vehicle"></option>
+      <option value="KSRTC"></option>
+      <option value="Train"></option>
+      <option value="Self"></option>
+      <option value="Public Vehicle"></option>
+      <option value="No"></option>
+    </datalist>
+
+    <!-- Remarks Datalist -->
+    <datalist id="remarks-options">
+      <option value="Passport attached by self"></option>
+      <option value="Passport and Warrant attached"></option>
+      <option value="Passport attached by "></option>
+    </datalist>
+
+    <!-- 2. SECTION 1: PERSONAL DETAILS -->
+    <section class="no-print bg-white rounded-2xl shadow-xs border border-slate-200 p-4 space-y-3.5">
+      <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">1</span>
+          Personal Details
+        </h2>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Auto-saved
+          </span>
+          <button id="btn-clear-profile" type="button" class="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">
+            Clear Saved Details
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <!-- Rank & Name -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="sm:col-span-1">
+            <label for="input-rank" class="block text-xs font-semibold text-slate-700 mb-1">
+              Rank
+            </label>
+            <input id="input-rank" type="text" placeholder="e.g., PC 1234 / SCPO 5678 / CPO"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="input-name" class="block text-xs font-semibold text-slate-700 mb-1">
+              Name
+            </label>
+            <input id="input-name" type="text" placeholder="Enter full name"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+        </div>
+
+        <!-- Coy. & Unit / HQ -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="col-span-1">
+            <label for="input-coy" class="block text-xs font-semibold text-slate-700 mb-1">
+              Coy.
+            </label>
+            <input id="input-coy" type="text" placeholder="e.g., E"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+
+          <div class="col-span-2">
+            <label for="input-unit" class="block text-xs font-semibold text-slate-700 mb-1">
+              Unit / HQ
+            </label>
+            <input id="input-unit" type="text" list="unit-options" placeholder="Select or type Unit / HQ"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+        </div>
+
+        <!-- For the month of -->
+        <div>
+          <label for="input-month" class="block text-xs font-semibold text-slate-700 mb-1">
+            For the month of
+          </label>
+          <input id="input-month" type="month"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+        </div>
+
+        <!-- PEN No. & Basic Pay -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="input-pen" class="block text-xs font-semibold text-slate-700 mb-1">
+              PEN No.
+            </label>
+            <input id="input-pen" type="text" placeholder="Enter PEN No."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+
+          <div>
+            <label for="input-pay" class="block text-xs font-semibold text-slate-700 mb-1">
+              Basic Pay
+            </label>
+            <input id="input-pay" type="text" placeholder="e.g., 35,600/-"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. SECTION 2: JOURNEY DETAILS -->
+    <section class="no-print bg-white rounded-2xl shadow-xs border border-slate-200 p-4 space-y-3.5">
+      <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">2</span>
+          Journey Details
+        </h2>
+        <span id="entry-count-badge" class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
+          1 Entry
+        </span>
+      </div>
+
+      <!-- Dynamic Journey Entries Container -->
+      <div id="journey-rows-container" class="space-y-3.5"></div>
+
+      <!-- + Add Journey Entry Button -->
+      <button id="btn-add-row" type="button" class="w-full py-3 rounded-xl bg-blue-50 hover:bg-blue-100 active:bg-blue-200 text-blue-700 border border-blue-200 text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        + Add Journey Entry
+      </button>
+    </section>
+
+    <!-- 4. SECTION 3: FINALIZED A4 LIVE PREVIEW -->
+    <section id="preview-section" class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 space-y-3">
+      <div class="no-print flex items-center justify-between pb-2.5 border-b border-slate-100">
+        <div>
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center justify-center">3</span>
+            Finalized A4 Live Preview
+          </h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">Official TOUR NOTE 2.pdf A4 sheet format</p>
+        </div>
+        <span class="text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+          A4 Portrait
+        </span>
+      </div>
+
+      <!-- Responsive A4 Scaling Wrapper -->
+      <div id="a4-scale-outer">
+        <div id="a4-scale-inner">
+          <!-- OFFICIAL A4 SHEET (794px x 1123px) -->
+          <div id="a4-sheet">
+            <!-- Official Dotted Header -->
+            <div style="font-size: 14px; line-height: 2.15; color: #000000; margin-bottom: 14px;">
+              <!-- Line 1: Tour Note of [Rank] Name: [Name] -->
+              <div style="display: flex; align-items: baseline; flex-wrap: nowrap; gap: 6px;">
+                <span style="white-space: nowrap;">Tour Note of</span>
+                <span id="prev-rank" class="dotted-blank dotted-rank" style="flex: 1;"></span>
+                <span style="white-space: nowrap;">Name:</span>
+                <span id="prev-name" class="dotted-blank dotted-name" style="flex: 2;"></span>
+              </div>
+
+              <!-- Line 2: of ( [Coy.] ) Coy. [Unit / HQ] for the month of [Month YYYY] -->
+              <div style="display: flex; align-items: baseline; flex-wrap: nowrap; gap: 6px; margin-top: 4px;">
+                <span style="white-space: nowrap;">of (</span>
+                <span id="prev-coy" class="dotted-blank dotted-coy"></span>
+                <span style="white-space: nowrap;">) Coy.</span>
+                <span id="prev-unit" class="dotted-blank dotted-unit" style="flex: 1.3;"></span>
+                <span style="white-space: nowrap;">for the month of</span>
+                <span id="prev-month" class="dotted-blank dotted-month" style="flex: 1;"></span>
+              </div>
+
+              <!-- Line 3: Pen No. [PEN No.] ... right-aligned Basic Pay [Basic Pay] -->
+              <div style="display: flex; align-items: baseline; justify-content: space-between; margin-top: 4px;">
+                <div style="display: flex; align-items: baseline; gap: 6px;">
+                  <span style="white-space: nowrap;">Pen No.</span>
+                  <span id="prev-pen" class="dotted-blank dotted-pen"></span>
+                </div>
+                <div style="display: flex; align-items: baseline; gap: 6px; text-align: right;">
+                  <span style="white-space: nowrap;">Basic Pay</span>
+                  <span id="prev-pay" class="dotted-blank dotted-pay"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Official 7-Column Table (Clean Ending — No Place, Date, Signature, or Watermark inside PDF) -->
+            <table class="official-table">
+              <colgroup>
+                <col style="width: 14.5%;" />
+                <col style="width: 14.5%;" />
+                <col style="width: 23%;" />
+                <col style="width: 19%;" />
+                <col style="width: 11%;" />
+                <col style="width: 9%;" />
+                <col style="width: 9%;" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>Particulars</th>
+                  <th>Purpose of<br />Journey</th>
+                  <th>Kind of<br />Vehicle</th>
+                  <th>Distance<br />Travelled</th>
+                  <th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody id="prev-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. SECTION 4: BOTTOM ACTION BAR -->
+    <section class="no-print bg-white rounded-2xl shadow-xs border border-slate-200 p-4 space-y-2.5">
+      <!-- Create PDF -->
+      <button id="btn-create-pdf" type="button" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-base font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+        <svg id="pdf-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <svg id="pdf-spinner" class="hidden animate-spin w-5 h-5 text-white" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        <span id="pdf-btn-text">Create PDF</span>
+      </button>
+
+      <!-- Print PDF & Download Website (.html) -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btn-print-pdf" type="button" class="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          <span>Print PDF</span>
+        </button>
+
+        <button id="btn-download-html" type="button" class="py-3 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer">
+          <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Download Website (.html)</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 6. SUBTLE WEBPAGE WATERMARK FOOTER (OUTSIDE A4 PDF & PRINT OUTPUT) -->
+    <footer class="no-print text-center text-xs text-slate-500 pt-2 pb-6 select-none">
+      Created by Vysakh PM
+    </footer>
+
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_PROFILE_KEY = 'tournote_kerala_police_profile_final_v1';
+      const STORAGE_ROWS_KEY = 'tournote_kerala_police_rows_final_v1';
+      const MIN_TABLE_ROWS = 21;
+
+      function getDefaultMonthISO() {
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        return `${yyyy}-${mm}`;
+      }
+
+      function createEmptyRow() {
+        return {
+          id: 'row_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          fromDate: '',
+          fromTime: '',
+          toDate: '',
+          toTime: '',
+          partType: 'journey', // 'journey' | 'halt' | 'custom'
+          partFrom: '',
+          partTo: '',
+          partPlace: '',
+          partCustom: '',
+          purpose: '',
+          vehicle: '',
+          distance: '',
+          remarks: ''
+        };
+      }
+
+      const state = {
+        profile: {
+          rank: '',
+          name: '',
+          coy: '',
+          unit: '',
+          month: getDefaultMonthISO(),
+          pen: '',
+          pay: ''
+        },
+        rows: [createEmptyRow()]
+      };
+
+      const els = {
+        inputRank: document.getElementById('input-rank'),
+        inputName: document.getElementById('input-name'),
+        inputCoy: document.getElementById('input-coy'),
+        inputUnit: document.getElementById('input-unit'),
+        inputMonth: document.getElementById('input-month'),
+        inputPen: document.getElementById('input-pen'),
+        inputPay: document.getElementById('input-pay'),
+        btnClearProfile: document.getElementById('btn-clear-profile'),
+
+        journeyRowsContainer: document.getElementById('journey-rows-container'),
+        entryCountBadge: document.getElementById('entry-count-badge'),
+        btnAddRow: document.getElementById('btn-add-row'),
+
+        a4ScaleOuter: document.getElementById('a4-scale-outer'),
+        a4ScaleInner: document.getElementById('a4-scale-inner'),
+        a4Sheet: document.getElementById('a4-sheet'),
+        prevRank: document.getElementById('prev-rank'),
+        prevName: document.getElementById('prev-name'),
+        prevCoy: document.getElementById('prev-coy'),
+        prevUnit: document.getElementById('prev-unit'),
+        prevMonth: document.getElementById('prev-month'),
+        prevPen: document.getElementById('prev-pen'),
+        prevPay: document.getElementById('prev-pay'),
+        prevTableBody: document.getElementById('prev-table-body'),
+
+        btnCreatePdf: document.getElementById('btn-create-pdf'),
+        pdfIcon: document.getElementById('pdf-icon'),
+        pdfSpinner: document.getElementById('pdf-spinner'),
+        pdfBtnText: document.getElementById('pdf-btn-text'),
+        btnPrintPdf: document.getElementById('btn-print-pdf'),
+        btnDownloadHtml: document.getElementById('btn-download-html'),
+
+        toastContainer: document.getElementById('toast-container'),
+        confirmModal: document.getElementById('confirm-modal'),
+        confirmTitle: document.getElementById('confirm-title'),
+        confirmMessage: document.getElementById('confirm-message'),
+        confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
+        confirmOkBtn: document.getElementById('confirm-ok-btn')
+      };
+
+      /* ---------- UI Feedback Helpers ---------- */
+      function showToast(message, type) {
+        const colors = {
+          success: 'bg-emerald-600 text-white border-emerald-700',
+          error: 'bg-rose-600 text-white border-rose-700',
+          info: 'bg-slate-800 text-white border-slate-900'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all duration-200 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        els.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(-6px)';
+          setTimeout(() => toast.remove(), 220);
+        }, 2800);
+      }
+
+      function showConfirm(title, message, onConfirm) {
+        els.confirmTitle.textContent = title;
+        els.confirmMessage.textContent = message;
+        els.confirmModal.classList.remove('hidden');
+
+        const cleanup = () => {
+          els.confirmModal.classList.add('hidden');
+          els.confirmCancelBtn.onclick = null;
+          els.confirmOkBtn.onclick = null;
+        };
+
+        els.confirmCancelBtn.onclick = cleanup;
+        els.confirmOkBtn.onclick = () => {
+          cleanup();
+          if (typeof onConfirm === 'function') onConfirm();
+        };
+      }
+
+      /* ---------- Formatting Helpers ---------- */
+      function escapeHTML(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatMonthYear(monthISO) {
+        if (!monthISO || !/^\d{4}-\d{2}$/.test(monthISO)) return '';
+        const parts = monthISO.split('-');
+        const year = parts[0];
+        const monthIdx = parseInt(parts[1], 10) - 1;
+        const months = [
+          'January', 'February', 'March', 'April', 'May', 'June',
+          'July', 'August', 'September', 'October', 'November', 'December'
+        ];
+        return monthIdx >= 0 && monthIdx < 12 ? `${months[monthIdx]} ${year}` : monthISO;
+      }
+
+      function formatDateDMY(dateISO) {
+        if (!dateISO || !/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return dateISO || '';
+        const parts = dateISO.split('-');
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      }
+
+      function formatTime12H(time24) {
+        if (!time24 || !/^\d{2}:\d{2}/.test(time24)) return time24 || '';
+        const parts = time24.split(':');
+        let h = parseInt(parts[0], 10);
+        const m = parts[1];
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12;
+        if (h === 0) h = 12;
+        return `${String(h).padStart(2, '0')}:${m} ${ampm}`;
+      }
+
+      function formatParticulars(row) {
+        if (row.partType === 'halt') {
+          const place = (row.partPlace || '').trim();
+          return place ? `Halt and duty at ${place}` : '';
+        }
+        if (row.partType === 'custom') {
+          return (row.partCustom || '').trim();
+        }
+        const fromP = (row.partFrom || '').trim();
+        const toP = (row.partTo || '').trim();
+        if (!fromP && !toP) return '';
+        return `Journey from ${fromP || '___'} to ${toP || '___'}`;
+      }
+
+      /* ---------- LocalStorage Persistence ---------- */
+      function loadState() {
+        try {
+          const savedProfile = localStorage.getItem(STORAGE_PROFILE_KEY);
+          if (savedProfile) {
+            const parsed = JSON.parse(savedProfile);
+            state.profile = Object.assign({}, state.profile, parsed);
+          }
+          const savedRows = localStorage.getItem(STORAGE_ROWS_KEY);
+          if (savedRows) {
+            const parsedRows = JSON.parse(savedRows);
+            if (Array.isArray(parsedRows) && parsedRows.length > 0) {
+              state.rows = parsedRows;
+            }
+          }
+        } catch (err) {
+          console.warn('Could not load saved state:', err);
+        }
+      }
+
+      function saveProfile() {
+        try {
+          localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(state.profile));
+        } catch (err) {
+          console.warn('Could not save profile:', err);
+        }
+      }
+
+      function saveRows() {
+        try {
+          localStorage.setItem(STORAGE_ROWS_KEY, JSON.stringify(state.rows));
+        } catch (err) {
+          console.warn('Could not save rows:', err);
+        }
+      }
+
+      function syncProfileInputs() {
+        els.inputRank.value = state.profile.rank || '';
+        els.inputName.value = state.profile.name || '';
+        els.inputCoy.value = state.profile.coy || '';
+        els.inputUnit.value = state.profile.unit || '';
+        els.inputMonth.value = state.profile.month || '';
+        els.inputPen.value = state.profile.pen || '';
+        els.inputPay.value = state.profile.pay || '';
+      }
+
+      /* ---------- Render Journey Cards ---------- */
+      function renderJourneyCards() {
+        els.journeyRowsContainer.innerHTML = '';
+        els.entryCountBadge.textContent = `${state.rows.length} ${state.rows.length === 1 ? 'Entry' : 'Entries'}`;
+
+        state.rows.forEach((row, index) => {
+          const card = document.createElement('div');
+          card.className = 'rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3';
+          card.dataset.index = String(index);
+
+          const previewParticulars = formatParticulars(row);
+
+          let particularsFieldsHTML = '';
+          if (row.partType === 'journey') {
+            particularsFieldsHTML = `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">From Place</label>
+                  <input type="text" list="unit-options" data-field="partFrom" value="${escapeHTML(row.partFrom)}"
+                    placeholder="Select or type origin"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">To Place</label>
+                  <input type="text" list="unit-options" data-field="partTo" value="${escapeHTML(row.partTo)}"
+                    placeholder="Select or type destination"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            `;
+          } else if (row.partType === 'halt') {
+            particularsFieldsHTML = `
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Duty / Halt Location</label>
+                <input type="text" list="unit-options" data-field="partPlace" value="${escapeHTML(row.partPlace)}"
+                  placeholder="Select or type duty/halt location"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            `;
+          } else {
+            particularsFieldsHTML = `
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Custom Particulars</label>
+                <input type="text" data-field="partCustom" value="${escapeHTML(row.partCustom)}"
+                  placeholder="Enter custom particulars"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            `;
+          }
+
+          card.innerHTML = `
+            <!-- Card Top Bar -->
+            <div class="flex items-center justify-between">
+              <span class="inline-flex items-center text-xs font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                Journey #${index + 1}
+              </span>
+              <button type="button" data-action="remove"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Remove
+              </button>
+            </div>
+
+            <!-- FROM (Split From Date & From Time) -->
+            <div class="bg-white rounded-xl border border-slate-200 p-2.5 space-y-2">
+              <div class="text-xs font-bold text-blue-700">From</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">From Date</label>
+                  <input type="date" data-field="fromDate" value="${escapeHTML(row.fromDate)}"
+                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">From Time</label>
+                  <input type="time" data-field="fromTime" value="${escapeHTML(row.fromTime)}"
+                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            </div>
+
+            <!-- TO (Split To Date & To Time) -->
+            <div class="bg-white rounded-xl border border-slate-200 p-2.5 space-y-2">
+              <div class="text-xs font-bold text-emerald-700">To</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">To Date</label>
+                  <input type="date" data-field="toDate" value="${escapeHTML(row.toDate)}"
+                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">To Time</label>
+                  <input type="time" data-field="toTime" value="${escapeHTML(row.toTime)}"
+                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            </div>
+
+            <!-- PARTICULARS -->
+            <div class="bg-white rounded-xl border border-slate-200 p-2.5 space-y-2">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Particulars</label>
+                <select data-field="partType"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="journey" ${row.partType === 'journey' ? 'selected' : ''}>Journey from [ ___ ] to [ ___ ]</option>
+                  <option value="halt" ${row.partType === 'halt' ? 'selected' : ''}>Halt and duty at [ ___ ]</option>
+                  <option value="custom" ${row.partType === 'custom' ? 'selected' : ''}>Custom Particulars</option>
+                </select>
+              </div>
+              ${particularsFieldsHTML}
+              <div data-role="part-preview" class="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/80">
+                A4 Preview: <strong class="text-slate-800">${escapeHTML(previewParticulars || '—')}</strong>
+              </div>
+            </div>
+
+            <!-- PURPOSE OF JOURNEY & KIND OF VEHICLE -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Purpose of Journey</label>
+                <input type="text" list="purpose-options" data-field="purpose" value="${escapeHTML(row.purpose)}"
+                  placeholder="Select or type purpose"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Kind of Vehicle</label>
+                <input type="text" list="vehicle-options" data-field="vehicle" value="${escapeHTML(row.vehicle)}"
+                  placeholder="Select or type vehicle"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+
+            <!-- DISTANCE TRAVELLED & REMARKS -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Distance Travelled</label>
+                <input type="text" data-field="distance" value="${escapeHTML(row.distance)}"
+                  placeholder="e.g., 65 km"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
+                <input type="text" list="remarks-options" data-field="remarks" value="${escapeHTML(row.remarks)}"
+                  placeholder="Select or type remarks"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+          `;
+
+          els.journeyRowsContainer.appendChild(card);
+        });
+      }
+
+      /* ---------- Render Official A4 Sheet Live Preview ---------- */
+      function renderA4Preview() {
+        els.prevRank.textContent = state.profile.rank || '';
+        els.prevName.textContent = state.profile.name || '';
+        els.prevCoy.textContent = state.profile.coy || '';
+        els.prevUnit.textContent = state.profile.unit || '';
+        els.prevMonth.textContent = formatMonthYear(state.profile.month);
+        els.prevPen.textContent = state.profile.pen || '';
+        els.prevPay.textContent = state.profile.pay || '';
+
+        const totalRows = Math.max(MIN_TABLE_ROWS, state.rows.length);
+        let tbodyHTML = '';
+
+        for (let i = 0; i < totalRows; i++) {
+          const row = state.rows[i];
+          if (row) {
+            const fDate = formatDateDMY(row.fromDate);
+            const fTime = formatTime12H(row.fromTime);
+            const fromCellHTML = [escapeHTML(fDate), escapeHTML(fTime)].filter(Boolean).join('<br>');
+
+            const tDate = formatDateDMY(row.toDate);
+            const tTime = formatTime12H(row.toTime);
+            const toCellHTML = [escapeHTML(tDate), escapeHTML(tTime)].filter(Boolean).join('<br>');
+
+            const particularsText = formatParticulars(row);
+
+            tbodyHTML += `
+              <tr>
+                <td style="text-align: center;">${fromCellHTML}</td>
+                <td style="text-align: center;">${toCellHTML}</td>
+                <td>${escapeHTML(particularsText)}</td>
+                <td>${escapeHTML(row.purpose)}</td>
+                <td style="text-align: center;">${escapeHTML(row.vehicle)}</td>
+                <td style="text-align: center;">${escapeHTML(row.distance)}</td>
+                <td>${escapeHTML(row.remarks)}</td>
+              </tr>
+            `;
+          } else {
+            tbodyHTML += `
+              <tr>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+              </tr>
+            `;
+          }
+        }
+
+        els.prevTableBody.innerHTML = tbodyHTML;
+        updateA4Scale();
+      }
+
+      /* ---------- Responsive A4 Scaling via ResizeObserver ---------- */
+      function updateA4Scale() {
+        if (!els.a4ScaleOuter || !els.a4ScaleInner || !els.a4Sheet) return;
+        const containerWidth = els.a4ScaleOuter.clientWidth;
+        if (containerWidth <= 0) return;
+
+        const sheetWidth = 794; // 210mm at 96 DPI
+        const availableWidth = Math.max(240, containerWidth - 20);
+        const scale = Math.min(1, availableWidth / sheetWidth);
+
+        els.a4ScaleInner.style.transform = `scale(${scale})`;
+        const unscaledHeight = els.a4Sheet.offsetHeight || 1123;
+        els.a4ScaleOuter.style.height = `${Math.ceil(unscaledHeight * scale) + 24}px`;
+      }
+
+      /* ---------- Event Bindings ---------- */
+      function bindEvents() {
+        const profileFieldMap = [
+          [els.inputRank, 'rank'],
+          [els.inputName, 'name'],
+          [els.inputCoy, 'coy'],
+          [els.inputUnit, 'unit'],
+          [els.inputMonth, 'month'],
+          [els.inputPen, 'pen'],
+          [els.inputPay, 'pay']
+        ];
+
+        profileFieldMap.forEach(([inputEl, key]) => {
+          inputEl.addEventListener('input', () => {
+            state.profile[key] = inputEl.value;
+            saveProfile();
+            renderA4Preview();
+          });
+        });
+
+        els.btnClearProfile.addEventListener('click', () => {
+          showConfirm(
+            'Clear Saved Details',
+            'Reset Rank, Name, Coy., Unit / HQ, PEN No., and Basic Pay?',
+            () => {
+              state.profile = {
+                rank: '',
+                name: '',
+                coy: '',
+                unit: '',
+                month: getDefaultMonthISO(),
+                pen: '',
+                pay: ''
+              };
+              saveProfile();
+              syncProfileInputs();
+              renderA4Preview();
+              showToast('Saved personal details cleared.', 'info');
+            }
+          );
+        });
+
+        els.btnAddRow.addEventListener('click', () => {
+          state.rows.push(createEmptyRow());
+          saveRows();
+          renderJourneyCards();
+          renderA4Preview();
+          showToast('New journey entry added.', 'success');
+        });
+
+        // Delegate input & change events inside Journey Cards
+        els.journeyRowsContainer.addEventListener('input', (e) => {
+          const target = e.target;
+          const field = target.dataset.field;
+          if (!field || field === 'partType') return;
+
+          const card = target.closest('[data-index]');
+          if (!card) return;
+          const idx = parseInt(card.dataset.index, 10);
+          if (isNaN(idx) || !state.rows[idx]) return;
+
+          state.rows[idx][field] = target.value;
+          saveRows();
+
+          const partPreviewEl = card.querySelector('[data-role="part-preview"] strong');
+          if (partPreviewEl) {
+            partPreviewEl.textContent = formatParticulars(state.rows[idx]) || '—';
+          }
+
+          renderA4Preview();
+        });
+
+        els.journeyRowsContainer.addEventListener('change', (e) => {
+          const target = e.target;
+          if (target.dataset.field !== 'partType') return;
+
+          const card = target.closest('[data-index]');
+          if (!card) return;
+          const idx = parseInt(card.dataset.index, 10);
+          if (isNaN(idx) || !state.rows[idx]) return;
+
+          state.rows[idx].partType = target.value;
+          saveRows();
+          renderJourneyCards();
+          renderA4Preview();
+        });
+
+        // Remove Journey Entry button
+        els.journeyRowsContainer.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action="remove"]');
+          if (!btn) return;
+
+          const card = btn.closest('[data-index]');
+          if (!card) return;
+          const idx = parseInt(card.dataset.index, 10);
+          if (isNaN(idx) || !state.rows[idx]) return;
+
+          if (state.rows.length === 1) {
+            state.rows[0] = createEmptyRow();
+          } else {
+            state.rows.splice(idx, 1);
+          }
+          saveRows();
+          renderJourneyCards();
+          renderA4Preview();
+          showToast('Journey entry removed.', 'info');
+        });
+
+        // Create PDF (html2canvas 1.4.1 + jsPDF 2.5.1) — clones ONLY #a4-sheet offscreen
+        els.btnCreatePdf.addEventListener('click', async () => {
+          if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
+            showToast('PDF library still loading. Please try again in a moment.', 'error');
+            return;
+          }
+
+          els.btnCreatePdf.disabled = true;
+          els.pdfIcon.classList.add('hidden');
+          els.pdfSpinner.classList.remove('hidden');
+          els.pdfBtnText.textContent = 'Generating PDF...';
+
+          let offscreenContainer = null;
+
+          try {
+            offscreenContainer = document.createElement('div');
+            offscreenContainer.style.position = 'fixed';
+            offscreenContainer.style.left = '-10000px';
+            offscreenContainer.style.top = '0';
+            offscreenContainer.style.width = '794px';
+            offscreenContainer.style.background = '#ffffff';
+            offscreenContainer.style.zIndex = '-1';
+
+            const clonedSheet = els.a4Sheet.cloneNode(true);
+            clonedSheet.style.boxShadow = 'none';
+            clonedSheet.style.margin = '0';
+            clonedSheet.style.width = '794px';
+            clonedSheet.style.minHeight = '1123px';
+            clonedSheet.style.transform = 'none';
+
+            offscreenContainer.appendChild(clonedSheet);
+            document.body.appendChild(offscreenContainer);
+
+            const canvas = await window.html2canvas(clonedSheet, {
+              scale: 2,
+              useCORS: true,
+              backgroundColor: '#ffffff',
+              width: 794,
+              windowWidth: 794
+            });
+
+            const imgData = canvas.toDataURL('image/jpeg', 0.98);
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({
+              orientation: 'portrait',
+              unit: 'mm',
+              format: 'a4'
+            });
+
+            const pageWidth = pdf.internal.pageSize.getWidth();   // 210mm
+            const pageHeight = pdf.internal.pageSize.getHeight(); // 297mm
+            const imgHeight = (canvas.height * pageWidth) / canvas.width;
+
+            let heightLeft = imgHeight;
+            let position = 0;
+
+            pdf.addImage(imgData, 'JPEG', 0, position, pageWidth, imgHeight);
+            heightLeft -= pageHeight;
+
+            while (heightLeft > 2) {
+              position -= pageHeight;
+              pdf.addPage();
+              pdf.addImage(imgData, 'JPEG', 0, position, pageWidth, imgHeight);
+              heightLeft -= pageHeight;
+            }
+
+            const monthFormatted = (formatMonthYear(state.profile.month) || 'Month_Year')
+              .trim()
+              .replace(/[^a-zA-Z0-9]+/g, '_');
+            const nameFormatted = (state.profile.name || 'Officer')
+              .trim()
+              .replace(/[^a-zA-Z0-9]+/g, '_');
+            const filename = `Tour_Note_${monthFormatted}_${nameFormatted}.pdf`;
+
+            pdf.save(filename);
+            showToast(`Downloaded ${filename}`, 'success');
+          } catch (err) {
+            console.error('PDF generation failed:', err);
+            showToast('Could not generate PDF. Try Print PDF instead.', 'error');
+          } finally {
+            if (offscreenContainer && offscreenContainer.parentNode) {
+              offscreenContainer.parentNode.removeChild(offscreenContainer);
+            }
+            els.btnCreatePdf.disabled = false;
+            els.pdfIcon.classList.remove('hidden');
+            els.pdfSpinner.classList.add('hidden');
+            els.pdfBtnText.textContent = 'Create PDF';
+          }
+        });
+
+        // Native Print PDF
+        els.btnPrintPdf.addEventListener('click', () => {
+          window.print();
+        });
+
+        // Download Standalone Website (.html)
+        els.btnDownloadHtml.addEventListener('click', () => {
+          try {
+            const docClone = document.documentElement.cloneNode(true);
+            const toastBox = docClone.querySelector('#toast-container');
+            if (toastBox) toastBox.innerHTML = '';
+
+            const htmlSource = '<!DOCTYPE html>\n' + docClone.outerHTML;
+            const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'tour_note_generator.html';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+            showToast('Saved tour_note_generator.html', 'success');
+          } catch (err) {
+            console.error('HTML export failed:', err);
+            showToast('Failed to download HTML file.', 'error');
+          }
+        });
+
+        // ResizeObserver for smooth mobile A4 preview scaling
+        if ('ResizeObserver' in window) {
+          const ro = new ResizeObserver(() => updateA4Scale());
+          ro.observe(els.a4ScaleOuter);
+        }
+        window.addEventListener('resize', updateA4Scale);
+      }
+
+      /* ---------- Initialize App ---------- */
+      loadState();
+      syncProfileInputs();
+      renderJourneyCards();
+      renderA4Preview();
+      bindEvents();
+    })();
+  </script>
+</body>
+</html>
